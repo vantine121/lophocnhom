@@ -3,9 +3,8 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { 
   X, ChevronLeft, ChevronRight, Edit3, Sparkles, 
-  Trash2, Undo, RotateCw, Save, Download, 
-  Maximize2, Minimize2, Check, RefreshCw,
-  PanelLeftClose, PanelLeft, EyeOff, SlidersHorizontal, Expand
+  Trash2, Undo, RotateCw, Save, 
+  Maximize2, Minimize2, RefreshCw
 } from 'lucide-react';
 import { PostItem } from '@/types/padlet';
 import confetti from 'canvas-confetti';
@@ -46,11 +45,6 @@ export default function PresentationModal({
   const [isDrawing, setIsDrawing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [hideControls, setHideControls] = useState(false);
-  const [showSidebar, setShowSidebar] = useState(true);
-  const [showToolbar, setShowToolbar] = useState(true);
-  const [fitMode, setFitMode] = useState<'contain' | 'cover'>('contain');
-  const [hasChanges, setHasChanges] = useState(false);
   const [history, setHistory] = useState<ImageData[]>([]);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -60,11 +54,7 @@ export default function PresentationModal({
   // Sync fullscreen state with browser
   useEffect(() => {
     const handleFsChange = () => {
-      const isFs = Boolean(document.fullscreenElement);
-      setIsFullscreen(isFs);
-      if (!isFs) {
-        setHideControls(false);
-      }
+      setIsFullscreen(Boolean(document.fullscreenElement));
     };
     document.addEventListener('fullscreenchange', handleFsChange);
     return () => document.removeEventListener('fullscreenchange', handleFsChange);
@@ -75,16 +65,13 @@ export default function PresentationModal({
       if (!document.fullscreenElement) {
         await document.documentElement.requestFullscreen();
         setIsFullscreen(true);
-        setHideControls(true); // Tự động ẩn toàn bộ nút để ảnh tràn 100% màn hình
       } else {
         await document.exitFullscreen();
         setIsFullscreen(false);
-        setHideControls(false);
       }
     } catch (err) {
       console.warn('Fullscreen error:', err);
-      // Dù trình duyệt có chặn hoặc gặp lỗi thì vẫn kích hoạt ẩn hết nút để phóng to tối đa
-      setHideControls(!hideControls);
+      setIsFullscreen(!isFullscreen);
     }
   };
 
@@ -105,7 +92,6 @@ export default function PresentationModal({
   useEffect(() => {
     if (!currentPost || !isOpen) return;
 
-    setHasChanges(false);
     setHistory([]);
     setRotation(0);
 
@@ -155,7 +141,6 @@ export default function PresentationModal({
     const nextRot = (rotation + 90) % 360;
     setRotation(nextRot);
     renderImageToCanvas(baseImgRef.current, nextRot);
-    setHasChanges(true);
   };
 
   const saveHistoryStep = () => {
@@ -165,7 +150,6 @@ export default function PresentationModal({
     if (!ctx) return;
     const snap = ctx.getImageData(0, 0, canvas.width, canvas.height);
     setHistory((prev) => [...prev.slice(-12), snap]);
-    setHasChanges(true);
   };
 
   const handleUndo = () => {
@@ -250,10 +234,9 @@ export default function PresentationModal({
     if (!currentPost || !canvasRef.current) return;
     setIsSaving(true);
     try {
-      // Export as optimized JPEG (under 300KB) for lightning-fast save!
+      // Export as optimized JPEG for fast save
       const dataUrl = canvasRef.current.toDataURL('image/jpeg', 0.86);
       await onSaveAnnotation(currentPost.id, dataUrl);
-      setHasChanges(false);
 
       confetti({
         particleCount: 25,
@@ -286,7 +269,13 @@ export default function PresentationModal({
       if (!isOpen) return;
       if (e.key === 'ArrowRight') handleNext();
       if (e.key === 'ArrowLeft') handlePrev();
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        if (document.fullscreenElement) {
+          document.exitFullscreen?.().catch(() => {});
+        } else {
+          onClose();
+        }
+      }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
@@ -296,53 +285,20 @@ export default function PresentationModal({
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-slate-950 text-white select-none overflow-hidden">
-      {/* Floating Control khi đang ở chế độ ẨN HẾT NÚT (Chiếu toàn cảnh) */}
-      {hideControls && (
-        <div className="absolute top-3 right-3 z-50 flex items-center gap-2 bg-slate-950/80 backdrop-blur-md p-1.5 rounded-2xl border border-slate-700/80 shadow-2xl transition-all opacity-40 hover:opacity-100 hover:scale-105 duration-200">
-          <button
-            onClick={() => setHideControls(false)}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow transition"
-            title="Hiện lại toàn bộ thanh điều khiển và bút vẽ"
-          >
-            <SlidersHorizontal className="w-3.5 h-3.5" />
-            <span>Hiện công cụ</span>
-          </button>
-
-          <button
-            onClick={() => setFitMode(fitMode === 'contain' ? 'cover' : 'contain')}
-            className={`px-2.5 py-1.5 rounded-xl text-xs font-bold transition ${
-              fitMode === 'cover' ? 'bg-amber-600 text-white' : 'bg-slate-800 text-slate-200 hover:text-white'
-            }`}
-            title={fitMode === 'cover' ? 'Chuyển sang vừa khung' : 'Chuyển sang tràn viền 100%'}
-          >
-            {fitMode === 'cover' ? 'Tràn viền' : 'Vừa khung'}
-          </button>
-
-          <button
-            onClick={() => {
-              if (document.fullscreenElement) {
-                document.exitFullscreen?.().catch(() => {});
-              }
-              setHideControls(false);
-            }}
-            className="p-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white transition"
-            title="Thu nhỏ màn hình"
-          >
-            <Minimize2 className="w-4 h-4" />
-          </button>
-
-          <button
-            onClick={onClose}
-            className="p-1.5 rounded-xl bg-rose-600/80 hover:bg-rose-600 text-white transition"
-            title="Đóng trình chiếu (Esc)"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+      {/* Khi ở chế độ Toàn màn hình: chỉ hiển thị duy nhất 1 nút Thu nhỏ (Esc) góc trên bên phải */}
+      {isFullscreen && (
+        <button
+          onClick={toggleFullscreen}
+          className="absolute top-3 right-3 z-50 flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900/80 hover:bg-slate-800 text-slate-200 hover:text-white text-xs font-semibold border border-slate-700/80 shadow-2xl backdrop-blur-md opacity-40 hover:opacity-100 transition duration-200"
+          title="Thu nhỏ màn hình (Esc)"
+        >
+          <Minimize2 className="w-3.5 h-3.5" />
+          <span>Thu nhỏ (Esc)</span>
+        </button>
       )}
 
-      {/* Top Header - Tự động ẩn khi bật chế độ Chiếu toàn cảnh */}
-      {!hideControls && (
+      {/* Top Header - Tự động ẩn khi đang ở chế độ Toàn màn hình */}
+      {!isFullscreen && (
         <div className="flex items-center justify-between px-3 sm:px-6 py-2.5 bg-slate-900 border-b border-slate-800 shrink-0">
           <div className="flex items-center gap-2 sm:gap-3 truncate">
             <div className="w-8 h-8 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center font-bold text-sm border border-emerald-500/30 shrink-0">
@@ -363,59 +319,19 @@ export default function PresentationModal({
             </div>
           </div>
 
-          {/* Action Controls */}
+          {/* Action Controls - Đơn giản, gọn gàng, chỉ giữ 1 nút Toàn màn hình duy nhất */}
           <div className="flex items-center gap-1.5 sm:gap-2">
-            {/* Nút ẨN HẾT NÚT (Chiếu toàn cảnh tràn 100% màn hình) */}
-            <button
-              onClick={() => {
-                setHideControls(true);
-                if (!document.fullscreenElement) {
-                  document.documentElement.requestFullscreen?.().catch(() => {});
-                }
-              }}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-xl bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white shadow-md shadow-rose-500/25 transition transform active:scale-95"
-              title="Ẩn toàn bộ nút xung quanh và phóng ảnh tràn 100% toàn bộ màn hình"
-            >
-              <Expand className="w-4 h-4" />
-              <span>Ẩn hết nút (Tràn màn hình)</span>
-            </button>
-
-            {/* Toggle Sidebar Button */}
-            <button
-              onClick={() => setShowSidebar(!showSidebar)}
-              className={`flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-xl transition ${
-                !showSidebar ? 'bg-indigo-600 text-white' : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
-              }`}
-              title={showSidebar ? 'Ẩn danh sách ảnh bên trái để phóng to' : 'Hiện danh sách ảnh'}
-            >
-              {showSidebar ? <PanelLeftClose className="w-4 h-4" /> : <PanelLeft className="w-4 h-4" />}
-              <span className="hidden lg:inline">{showSidebar ? 'Ẩn cột ảnh' : 'Hiện cột ảnh'}</span>
-            </button>
-
-            {/* Toggle True Fullscreen Button */}
+            {/* 1 nút Toàn màn hình duy nhất */}
             <button
               onClick={toggleFullscreen}
-              className={`flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-xl transition ${
-                isFullscreen ? 'bg-sky-600 text-white shadow-md shadow-sky-500/25' : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
-              }`}
-              title="Bật/Tắt chế độ toàn màn hình thật sự"
+              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-xl bg-sky-600 hover:bg-sky-500 text-white shadow-md shadow-sky-500/25 transition transform active:scale-95"
+              title="Phóng toàn màn hình để chiếu bài"
             >
-              {isFullscreen ? <Minimize2 className="w-4 h-4 text-sky-200" /> : <Maximize2 className="w-4 h-4 text-sky-400" />}
-              <span className="hidden sm:inline">{isFullscreen ? 'Thu nhỏ' : 'Toàn màn hình'}</span>
+              <Maximize2 className="w-4 h-4" />
+              <span className="hidden sm:inline">Toàn màn hình</span>
             </button>
 
-            {/* Toggle Fit Mode (Vừa khung / Tràn viền) */}
-            <button
-              onClick={() => setFitMode(fitMode === 'contain' ? 'cover' : 'contain')}
-              className={`flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-xl transition ${
-                fitMode === 'cover' ? 'bg-amber-600 text-white shadow' : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
-              }`}
-              title={fitMode === 'cover' ? 'Chuyển sang vừa khung (giữ nguyên tỉ lệ)' : 'Chuyển sang tràn viền 100%'}
-            >
-              <span className="text-[11px] font-bold">{fitMode === 'cover' ? 'Tràn viền' : 'Vừa khung'}</span>
-            </button>
-
-            {/* Rotate 90deg button */}
+            {/* Xoay 90 độ */}
             <button
               onClick={handleRotate}
               className="flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 transition"
@@ -425,7 +341,7 @@ export default function PresentationModal({
               <span className="hidden md:inline">Xoay</span>
             </button>
 
-            {/* Undo */}
+            {/* Hoàn tác */}
             <button
               onClick={handleUndo}
               disabled={history.length <= 1}
@@ -435,7 +351,7 @@ export default function PresentationModal({
               <Undo className="w-4 h-4" />
             </button>
 
-            {/* Clear */}
+            {/* Xóa */}
             <button
               onClick={handleClear}
               className="p-1.5 sm:px-2.5 sm:py-1.5 text-xs font-semibold rounded-xl bg-rose-500/20 text-rose-300 hover:bg-rose-500/30 transition"
@@ -444,7 +360,7 @@ export default function PresentationModal({
               <Trash2 className="w-4 h-4" />
             </button>
 
-            {/* Save Annotation */}
+            {/* Lưu bài chấm */}
             <button
               onClick={handleSave}
               disabled={isSaving}
@@ -457,8 +373,14 @@ export default function PresentationModal({
 
             {/* Close */}
             <button
-              onClick={onClose}
+              onClick={() => {
+                if (document.fullscreenElement) {
+                  document.exitFullscreen?.().catch(() => {});
+                }
+                onClose();
+              }}
               className="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition ml-1"
+              title="Đóng (Esc)"
             >
               <X className="w-5 h-5" />
             </button>
@@ -468,9 +390,9 @@ export default function PresentationModal({
 
       {/* Main Workspace (Filmstrip Thumbnails + Center Stage) */}
       <div className="flex-1 flex overflow-hidden relative">
-        {/* Left Filmstrip Navigator */}
-        {showSidebar && !hideControls && (
-          <div className="w-16 sm:w-20 bg-slate-900/90 border-r border-slate-800 flex flex-col items-center py-3 gap-2 overflow-y-auto shrink-0 custom-scrollbar animate-in slide-in-from-left-2 duration-150">
+        {/* Left Filmstrip Navigator - Chỉ hiển thị khi ở chế độ bình thường */}
+        {!isFullscreen && (
+          <div className="w-16 sm:w-20 bg-slate-900/90 border-r border-slate-800 flex flex-col items-center py-3 gap-2 overflow-y-auto shrink-0 custom-scrollbar">
             {mediaPosts.map((post, idx) => (
               <button
                 key={post.id}
@@ -496,11 +418,11 @@ export default function PresentationModal({
           </div>
         )}
 
-        {/* Center Presentation Stage - Tối đa hóa 100% diện tích màn hình */}
+        {/* Center Presentation Stage */}
         <div 
           ref={containerRef}
           className={`flex-1 flex flex-col items-center justify-center overflow-hidden relative touch-none ${
-            hideControls ? 'p-0 m-0 bg-black w-full h-full' : 'p-0 sm:p-1 bg-slate-950'
+            isFullscreen ? 'p-0 m-0 bg-black w-full h-full' : 'p-2 sm:p-4 bg-slate-950'
           }`}
         >
           {/* Previous Post Arrow */}
@@ -523,7 +445,7 @@ export default function PresentationModal({
             <ChevronRight className="w-6 h-6" />
           </button>
 
-          {/* Canvas Projection Surface: Tràn 100% toàn bộ màn hình */}
+          {/* Canvas Projection Surface */}
           <canvas
             ref={canvasRef}
             onPointerDown={startDraw}
@@ -531,110 +453,85 @@ export default function PresentationModal({
             onPointerUp={endDraw}
             onPointerLeave={endDraw}
             className={`cursor-crosshair touch-none transition-all duration-150 ${
-              hideControls
-                ? fitMode === 'cover'
-                  ? 'w-full h-full object-cover p-0 m-0 rounded-none bg-black'
-                  : 'w-full h-full object-contain p-0 m-0 rounded-none bg-black'
-                : fitMode === 'cover'
-                  ? 'w-full h-full object-cover rounded-none'
-                  : 'max-w-full max-h-full object-contain rounded-lg sm:rounded-xl shadow-2xl bg-white'
+              isFullscreen
+                ? 'w-full h-full object-contain p-0 m-0 rounded-none bg-black'
+                : 'max-w-full max-h-full object-contain rounded-lg sm:rounded-xl shadow-2xl bg-white'
             }`}
           />
         </div>
       </div>
 
-      {/* Floating Bottom Toolbar / Nút ẩn hiện bút vẽ */}
-      {!hideControls && (
-        !showToolbar ? (
-          <button
-            onClick={() => setShowToolbar(true)}
-            className="absolute bottom-3 right-4 z-30 px-3.5 py-2 rounded-2xl bg-slate-900/90 hover:bg-indigo-600 text-white text-xs font-bold border border-slate-700 shadow-2xl flex items-center gap-1.5 transition transform active:scale-95 backdrop-blur-md"
-            title="Mở thanh công cụ chấm bài"
-          >
-            <Edit3 className="w-4 h-4 text-indigo-400" />
-            <span>Mở thanh vẽ</span>
-          </button>
-        ) : (
-          <div className="bg-slate-900/95 border-t border-slate-800 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0 backdrop-blur-md relative animate-in slide-in-from-bottom-2 duration-150">
-            {/* Tools Selector */}
-            <div className="flex items-center gap-1 bg-slate-800/80 p-1 rounded-xl">
-              <button
-                onClick={() => setActiveTool('pen')}
-                className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 font-bold transition ${
-                  activeTool === 'pen' ? 'bg-indigo-600 text-white shadow' : 'text-slate-300 hover:text-white'
-                }`}
-              >
-                <Edit3 className="w-4 h-4" />
-                <span>Bút viết</span>
-              </button>
+      {/* Floating Bottom Toolbar / Bút vẽ - Chỉ hiển thị khi ở chế độ bình thường */}
+      {!isFullscreen && (
+        <div className="bg-slate-900/95 border-t border-slate-800 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0 backdrop-blur-md relative">
+          {/* Tools Selector */}
+          <div className="flex items-center gap-1 bg-slate-800/80 p-1 rounded-xl">
+            <button
+              onClick={() => setActiveTool('pen')}
+              className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 font-bold transition ${
+                activeTool === 'pen' ? 'bg-indigo-600 text-white shadow' : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              <Edit3 className="w-4 h-4" />
+              <span>Bút viết</span>
+            </button>
 
-              <button
-                onClick={() => setActiveTool('highlighter')}
-                className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 font-bold transition ${
-                  activeTool === 'highlighter' ? 'bg-indigo-600 text-white shadow' : 'text-slate-300 hover:text-white'
-                }`}
-              >
-                <Sparkles className="w-4 h-4" />
-                <span>Dạ quang</span>
-              </button>
+            <button
+              onClick={() => setActiveTool('highlighter')}
+              className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 font-bold transition ${
+                activeTool === 'highlighter' ? 'bg-indigo-600 text-white shadow' : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              <Sparkles className="w-4 h-4" />
+              <span>Dạ quang</span>
+            </button>
 
-              <button
-                onClick={() => setActiveTool('eraser')}
-                className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 font-bold transition ${
-                  activeTool === 'eraser' ? 'bg-rose-600 text-white shadow' : 'text-slate-300 hover:text-white'
-                }`}
-              >
-                <Trash2 className="w-4 h-4" />
-                <span>Tẩy</span>
-              </button>
-            </div>
-
-            {/* Color Palette */}
-            <div className="flex items-center gap-1.5 overflow-x-auto py-1">
-              {COLOR_PALETTE.map((c) => (
-                <button
-                  key={c.hex}
-                  onClick={() => {
-                    setSelectedColor(c.hex);
-                    if (activeTool === 'eraser') setActiveTool('pen');
-                  }}
-                  className={`w-6 h-6 rounded-full border-2 transition transform hover:scale-110 shrink-0 ${
-                    selectedColor === c.hex
-                      ? 'border-white scale-110 shadow ring-2 ring-indigo-500'
-                      : 'border-transparent'
-                  }`}
-                  style={{ backgroundColor: c.hex }}
-                  title={c.name}
-                />
-              ))}
-            </div>
-
-            {/* Brush Size & Hide Toolbar Button */}
-            <div className="flex items-center gap-2">
-              <div className="flex items-center gap-1 bg-slate-800/80 p-1 rounded-xl">
-                {[3, 6, 12, 20].map((sz, i) => (
-                  <button
-                    key={sz}
-                    onClick={() => setBrushSize(sz)}
-                    className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition ${
-                      brushSize === sz ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    {['Mảnh', 'Vừa', 'Dày', 'Lớn'][i]}
-                  </button>
-                ))}
-              </div>
-
-              <button
-                onClick={() => setShowToolbar(false)}
-                className="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition"
-                title="Ẩn thanh vẽ để mở rộng diện tích xem ảnh tối đa"
-              >
-                <EyeOff className="w-4 h-4" />
-              </button>
-            </div>
+            <button
+              onClick={() => setActiveTool('eraser')}
+              className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 font-bold transition ${
+                activeTool === 'eraser' ? 'bg-rose-600 text-white shadow' : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              <Trash2 className="w-4 h-4" />
+              <span>Tẩy</span>
+            </button>
           </div>
-        )
+
+          {/* Color Palette */}
+          <div className="flex items-center gap-1.5 overflow-x-auto py-1">
+            {COLOR_PALETTE.map((c) => (
+              <button
+                key={c.hex}
+                onClick={() => {
+                  setSelectedColor(c.hex);
+                  if (activeTool === 'eraser') setActiveTool('pen');
+                }}
+                className={`w-6 h-6 rounded-full border-2 transition transform hover:scale-110 shrink-0 ${
+                  selectedColor === c.hex
+                    ? 'border-white scale-110 shadow ring-2 ring-indigo-500'
+                    : 'border-transparent'
+                }`}
+                style={{ backgroundColor: c.hex }}
+                title={c.name}
+              />
+            ))}
+          </div>
+
+          {/* Brush Size */}
+          <div className="flex items-center gap-1 bg-slate-800/80 p-1 rounded-xl">
+            {[3, 6, 12, 20].map((sz, i) => (
+              <button
+                key={sz}
+                onClick={() => setBrushSize(sz)}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition ${
+                  brushSize === sz ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                {['Mảnh', 'Vừa', 'Dày', 'Lớn'][i]}
+              </button>
+            ))}
+          </div>
+        </div>
       )}
     </div>
   );
